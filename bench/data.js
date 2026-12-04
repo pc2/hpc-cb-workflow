@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796399358550,
+  "lastUpdate": 1796399371494,
   "repoUrl": "https://github.com/pc2/hpc-cb-workflow",
   "entries": {
     "Regression fixture": [
@@ -673,6 +673,40 @@ window.BENCHMARK_DATA = {
         "benches": [
           {
             "name": "controlled measurement",
+            "value": 100,
+            "unit": "seconds"
+          }
+        ]
+      }
+    ],
+    "Parts fixture": [
+      {
+        "commit": {
+          "author": {
+            "name": "Gerrit Pape",
+            "username": "papeg",
+            "email": "gerrit.pape@uni-paderborn.de"
+          },
+          "committer": {
+            "name": "Gerrit Pape",
+            "username": "papeg",
+            "email": "gerrit.pape@uni-paderborn.de"
+          },
+          "id": "d6757f1ff2aa14595dd35115fc1de735e6606f83",
+          "message": "support collection of matrix created metrics",
+          "timestamp": "2026-12-04T15:46:57Z",
+          "url": "https://github.com/pc2/hpc-cb-workflow/commit/d6757f1ff2aa14595dd35115fc1de735e6606f83"
+        },
+        "date": 1796399371480,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "controlled measurement first",
+            "value": 100,
+            "unit": "seconds"
+          },
+          {
+            "name": "controlled measurement second",
             "value": 100,
             "unit": "seconds"
           }
