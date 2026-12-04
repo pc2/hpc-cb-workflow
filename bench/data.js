@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796399428334,
+  "lastUpdate": 1796399441213,
   "repoUrl": "https://github.com/pc2/hpc-cb-workflow",
   "entries": {
     "Julia linear solve": [
@@ -689,6 +689,35 @@ window.BENCHMARK_DATA = {
           {
             "name": "linear_solve_512",
             "value": 0.002327438,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "gerrit.pape@uni-paderborn.de",
+            "name": "Gerrit Pape",
+            "username": "papeg"
+          },
+          "committer": {
+            "email": "gerrit.pape@uni-paderborn.de",
+            "name": "Gerrit Pape",
+            "username": "papeg"
+          },
+          "distinct": true,
+          "id": "d6757f1ff2aa14595dd35115fc1de735e6606f83",
+          "message": "support collection of matrix created metrics",
+          "timestamp": "2026-12-04T16:46:57+01:00",
+          "tree_id": "1c1c5d75da802fb4bbd3f740afd7fcf53ed2d02d",
+          "url": "https://github.com/pc2/hpc-cb-workflow/commit/d6757f1ff2aa14595dd35115fc1de735e6606f83"
+        },
+        "date": 1796399441201,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "linear_solve_512",
+            "value": 0.001769892,
             "unit": "seconds"
           }
         ]
