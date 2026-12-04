@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -45,6 +46,33 @@ class BenchmarkTests(unittest.TestCase):
                 archive('second.zip', members)
                 with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                     select_suites.select(suites, statuses, directory)
+
+    def test_parts_of_several_archives_form_one_suite(self):
+        rules = [{'match': '* PID'}, {'match': 'Julia *', 'tool': 'julia'}]
+        with tempfile.TemporaryDirectory() as directory:
+            def archive(name, members):
+                with zipfile.ZipFile(Path(directory) / name, 'w') as target:
+                    for member in members:
+                        target.writestr(member, '[]')
+            archive('eight.zip', ['hpc-benchmarks/MPI PID/ranks=8.json'])
+            archive('one.zip', ['hpc-benchmarks/MPI PID/ranks=1.json'])
+            archive('failed.zip', ['hpc-benchmarks/MPI PID/ranks=2.json'])
+            statuses = {'eight.zip': 'success', 'one.zip': 'success', 'failed.zip': 'failed'}
+            selected, notes = select_suites.select(rules, statuses, directory)
+            self.assertEqual(selected, [{'name': 'MPI PID', 'parts': [
+                {'archive': 'one.zip', 'file': 'hpc-benchmarks/MPI PID/ranks=1.json'},
+                {'archive': 'eight.zip', 'file': 'hpc-benchmarks/MPI PID/ranks=8.json'}]}])
+            self.assertEqual(notes, ['Benchmark suite MPI PID found as 2 parts in 2 archives, rule * PID.',
+                                     'Found 1 written benchmark suites in 2 archives of successful jobs.'])
+            for name, members, message in [('second.zip', ['hpc-benchmarks/MPI PID.json'], 'defined more than once'),
+                                           ('a.zip', ['hpc-benchmarks/MPI PID.json'], 'defined more than once'),
+                                           ('second.zip', ['hpc-benchmarks/MPI PID/ranks=8.json'], 'written more than once'),
+                                           ('second.zip', ['hpc-benchmarks/MPI PID/_hidden.json'], 'invalid part name'),
+                                           ('second.zip', ['hpc-benchmarks/Julia solve/cpu.json'], 'need a custom tool')]:
+                archive(name, members)
+                with self.subTest(name=name, message=message), self.assertRaisesRegex(ValueError, message):
+                    select_suites.select(rules, statuses | {name: 'success'}, directory)
+                (Path(directory) / name).unlink()
 
     def test_api_failures_include_github_validation_details_without_credentials(self):
         cases = [
@@ -345,6 +373,10 @@ class BenchmarkTests(unittest.TestCase):
                 return {'workflow_run_id': 1}
             if path.endswith('/git/ref/heads/hpc-test-results'):
                 return {'object': {'sha': 'baseline'}}
+            if path.endswith('/contents/bench/data.js?ref=hpc-test-results'):
+                benches = [{'name': name} for name in pr_integration.SUITES['Parts fixture']]
+                history = {'entries': {'Parts fixture': [{'benches': benches}]}}
+                return {'content': base64.b64encode(f'window.BENCHMARK_DATA = {json.dumps(history)}'.encode()).decode()}
             if '/git/commits/' in path:
                 return {'tree': {'sha': 'tree'}}
             if path.endswith(('/git/trees', '/git/commits')):
@@ -364,6 +396,26 @@ class BenchmarkTests(unittest.TestCase):
                 pr_integration.run(Path(directory) / 'state.json')
         self.assertIn(('repos/pc2/test/pulls', 'test-token'), requests)
         self.assertTrue(all(token is None for path, token in requests if '/git/' in path))
+
+    def test_regression_reports_cover_every_suite_and_its_measurements(self):
+        sha = 'c' * 40
+        def report(suite, names):
+            rows = ''.join(f'| {name} | 90 | 100 | seconds | 0.900 | ok |\n' for name in names)
+            return {'id': suite, 'user': {'login': 'github-actions[bot]'},
+                    'body': f'<!-- hpc-benchmark:1:2:{suite} -->\n\nBenchmark suite {suite}.\n\n{rows}\n'
+                            f'Baseline commit {"a" * 40}.\n\nMeasured commit {sha}, benchmark result success.\n'}
+        reports = [report(suite, names) for suite, names in pr_integration.SUITES.items()]
+        checks = {'check_runs': [{'name': f'HPC benchmark / {suite}', 'conclusion': 'success'}
+                                 for suite in pr_integration.SUITES]}
+        with patch.object(pr_integration, 'api', return_value=checks):
+            with patch.object(pr_integration, 'comments', return_value=reports):
+                self.assertEqual(pr_integration.verify_report('pc2/test', 7, sha, 'success'),
+                                 {suite: suite for suite in pr_integration.SUITES})
+            missing_part = reports[:1] + [report('Parts fixture', ['controlled measurement first'])]
+            for found, message in [(missing_part, 'did not compare'), (reports[:1], 'report of Parts fixture')]:
+                with self.subTest(message=message), patch.object(pr_integration, 'comments', return_value=found), \
+                     self.assertRaisesRegex(AssertionError, message):
+                    pr_integration.verify_report('pc2/test', 7, sha, 'success')
 
     def test_failed_reads_are_repeated_and_writes_are_not(self):
         for stderr, read, calls in [('gh: Bad Gateway (HTTP 502)', True, 4), ('connection reset', True, 4),
@@ -552,6 +604,31 @@ class BenchmarkTests(unittest.TestCase):
             try:
                 with self.assertRaisesRegex(ValueError, 'lacks the measurement other.json'):
                     self.prepare_with(root, [solve], [solve], dict(file='other.json'))
+            finally:
+                os.chdir(old)
+
+    def test_parts_are_joined_into_one_list_of_measurements(self):
+        eight = dict(name='ranks=8', unit='s', value=1)
+        one = dict(eight, name='ranks=1')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = Path.cwd()
+            os.chdir(root)
+            try:
+                def part(name, measurements):
+                    with zipfile.ZipFile(root / name, 'w') as target:
+                        target.writestr('point.json', json.dumps(measurements))
+                    return dict(archive=name, file='point.json')
+                parts = [part('eight.zip', [eight]), part('one.zip', [one])]
+                self.prepare_with(root, None, [eight], dict(parts=parts))
+                self.assertEqual(json.loads((root / 'benchmark-input.json').read_text()), [eight, one])
+                for suite, message in [(dict(parts=[parts[0], part('copy.zip', [eight])]), 'Duplicate benchmark name'),
+                                       (dict(parts=parts[1:]), 'baseline are missing: ranks=8'),
+                                       (dict(parts=[]), 'Missing suite parts'),
+                                       (dict(parts=parts, tool='julia'), 'need a custom tool'),
+                                       (dict(parts=[dict(parts[0], file='other.json')]), 'lacks the measurement other.json')]:
+                    with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                        self.prepare_with(root, None, [eight], suite)
             finally:
                 os.chdir(old)
 

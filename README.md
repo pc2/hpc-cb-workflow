@@ -231,12 +231,34 @@ benchmark:
 A suite with `match` is a rule, it sets the keys below for every written suite whose name fits the pattern, `*` stands for any text.
 The first fitting rule applies, a written suite without a rule fails the collection.
 
-Only archives of successful jobs are searched, and only for files directly in `hpc-benchmarks/` at the top of the archive.
+Only archives of successful jobs are searched, and only for files in `hpc-benchmarks/` at the top of the archive.
 Rules apply only when the configuration has at least one, otherwise these files are ignored.
 
 The suite names come from the selected commit, the thresholds and the tool from the caller commit.
 A PR run fails for a suite without a recorded baseline, so a renamed suite cannot pass unnoticed, a suite that is no longer written is not compared.
 At most 100 written suites are supported.
+
+#### Suites of parts
+
+Jobs of a matrix measure the points of one suite, for example a scaling series with one job per count.
+Each job writes its measurements as a part, `hpc-benchmarks/<suite name>/<part>.json`, and the collection joins the parts of all archives into one suite.
+
+```yaml
+bench:
+  parallel:
+    matrix:
+      - COUNT: ["8", "24", "48"]
+  script:
+    - mkdir -p "hpc-benchmarks/CPU time"
+    - ./benchmark --threads "$COUNT" > "hpc-benchmarks/CPU time/threads=$COUNT.json"
+  artifacts:
+    paths: [hpc-benchmarks/]
+```
+
+Each part holds a nonempty list in a custom format, the measurement names must be unique across the parts of a suite.
+Part names use letters, digits, spaces, dots, underscores, hyphens, plus and equals signs, two archives must not write the same part.
+A suite is either one file or a directory of parts.
+The part of a failed job is missing from the suite, so its measurements of the baseline fail the comparison.
 
 #### Suites named in the configuration
 
@@ -461,6 +483,8 @@ The continuation path runs from the default branch, merge changes to it before t
 
 The PR command test creates passing and failing draft PRs, posts `/hpc <commit>`, verifies continuation, reports and retries, then closes the PRs.
 It also verifies that an undeclared option is refused and that a declared option reaches the run.
+Its pipeline writes the suite `Parts fixture` as two parts from two matrix jobs.
+The test verifies that the history of the default branch records both parts as one suite and that each PR run reports and checks both suites.
 
 It needs the following settings in this repository.
 

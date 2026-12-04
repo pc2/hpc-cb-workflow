@@ -108,6 +108,37 @@ jobs:
               return data
           
           
+          def read_measurements(suite, tool):
+              """Return the measurement file of a suite, the parts of a suite are joined into one list."""
+              if 'parts' in suite:
+                  if not tool.startswith('custom'):
+                      raise ValueError('Suites of parts need a custom tool.')
+                  if not isinstance(suite['parts'], list) or not suite['parts']:
+                      raise ValueError('Missing suite parts.')
+                  locations = suite['parts']
+              else:
+                  locations = [suite]
+              for location in locations:
+                  for key in ('archive', 'file'):
+                      if not isinstance(location.get(key), str) or not location[key]:
+                          raise ValueError(f'Missing suite {key}.')
+              contents, size = [], 0
+              for location in locations:
+                  archive, member = relative_path(location['archive']), relative_path(location['file'])
+                  with zipfile.ZipFile(Path(os.environ['ARTIFACTS']) / archive) as source:
+                      if member not in source.namelist():
+                          raise ValueError(f'The archive {archive} lacks the measurement {member}.')
+                      size += source.getinfo(member).file_size
+                      if size > 20_000_000:
+                          raise ValueError('Benchmark output exceeds twenty megabytes.')
+                      contents.append(source.read(member))
+              if not tool.startswith('custom'):
+                  return contents[0]
+              measurements = [item for raw in contents for item in validate_results(json.loads(raw))]
+              # Validation of the joined list rejects a measurement name written by two parts.
+              return json.dumps(validate_results(measurements)).encode()
+          
+          
           def output(**values):
               with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
                   for key, value in values.items():
@@ -132,22 +163,9 @@ jobs:
               if tool not in ('customSmallerIsBetter', 'customBiggerIsBetter', 'julia'):
                   raise ValueError('Unsupported benchmark format.')
               directory = relative_path(suite.get('directory', 'bench'))
-              for key in ('name', 'archive', 'file'):
-                  if not isinstance(suite.get(key), str) or not suite[key]:
-                      raise ValueError(f'Missing suite {key}.')
-              archive = relative_path(suite['archive'])
-              if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,100}', suite['name']):
+              if not isinstance(suite.get('name'), str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,100}', suite['name']):
                   raise ValueError('Invalid suite name.')
-              member = relative_path(suite['file'])
-              with zipfile.ZipFile(Path(os.environ['ARTIFACTS']) / archive) as source:
-                  if member not in source.namelist():
-                      raise ValueError(f'The archive {archive} lacks the measurement {member}.')
-                  info = source.getinfo(member)
-                  if info.file_size > 20_000_000:
-                      raise ValueError('Benchmark output exceeds twenty megabytes.')
-                  raw = source.read(info)
-              if tool.startswith('custom'):
-                  validate_results(json.loads(raw))
+              raw = read_measurements(suite, tool)
               result = Path(os.environ['RUNNER_TEMP']) / 'benchmark-input.json'
               result.write_bytes(raw)
               warning = suite.get('alert_threshold', '115%')

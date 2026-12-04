@@ -84,3 +84,17 @@ regression:
   artifacts:
     paths: [results/]
     expire_in: 30 days
+
+# Each matrix job writes one part of the suite Parts fixture, the collection joins them.
+regression-part:
+  rules:
+    - if: $SCENARIO == "regression"
+  parallel:
+    matrix:
+      - PART: [first, second]
+  script:
+    - mkdir -p "hpc-benchmarks/Parts fixture"
+    - jq -c --arg part "$PART" '[.[] | .name += " " + $part]' benchmarks/pr-fixture.json > "hpc-benchmarks/Parts fixture/$PART.json"
+  artifacts:
+    paths: [hpc-benchmarks/]
+    expire_in: 30 days

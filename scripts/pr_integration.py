@@ -1,6 +1,7 @@
 """Exercise PR commands, continuation, regression reporting and retry cleanup."""
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -72,19 +73,42 @@ def comments(repo, pr):
     return [entry for page in json.loads(pages) for entry in page]
 
 
+# The suite of parts joins the measurements of two GitLab matrix jobs, see regression-part in .gitlab-ci.yml.
+SUITES = {'Regression fixture': ['controlled measurement'],
+          'Parts fixture': ['controlled measurement first', 'controlled measurement second']}
+
+
 def verify_report(repo, pr, sha, expected):
+    """Checks one report and one check per suite, returns the report comments by suite."""
     reports = [c for c in comments(repo, pr) if c['user']['login'] == 'github-actions[bot]' and
                c['body'].startswith('<!-- hpc-benchmark:')]
-    if len(reports) != 1 or sha not in reports[0]['body'] or f'benchmark result {expected}' not in reports[0]['body']:
-        raise AssertionError('Expected one matching PR regression report.')
-    ratio = '2.500' if expected == 'failure' else '0.900'
-    if f'| {ratio} |' not in reports[0]['body'] or 'Baseline commit ' not in reports[0]['body']:
-        raise AssertionError('The regression report did not compare the controlled measurements.')
     checks = api(f'repos/{repo}/commits/{sha}/check-runs?per_page=100')['check_runs']
-    matching = [c for c in checks if c['name'] == 'HPC benchmark / Regression fixture']
-    if len(matching) != 1 or matching[0]['conclusion'] != expected:
-        raise AssertionError('The regression check is missing or has the wrong verdict.')
-    return reports[0]['id']
+    ratio = '2.500' if expected == 'failure' else '0.900'
+    found = {}
+    for suite, measurements in SUITES.items():
+        matching = [c for c in reports if c['body'].split('\n', 1)[0].endswith(f':{suite} -->')]
+        if len(matching) != 1 or sha not in matching[0]['body'] or f'benchmark result {expected}' not in matching[0]['body']:
+            raise AssertionError(f'Expected one matching PR regression report of {suite}.')
+        body = matching[0]['body']
+        if 'Baseline commit ' not in body or any(f'| {name} | ' not in body for name in measurements) or \
+                body.count(f'| {ratio} |') != len(measurements):
+            raise AssertionError(f'The regression report of {suite} did not compare the controlled measurements.')
+        check = [c for c in checks if c['name'] == f'HPC benchmark / {suite}']
+        if len(check) != 1 or check[0]['conclusion'] != expected:
+            raise AssertionError(f'The check of {suite} is missing or has the wrong verdict.')
+        found[suite] = matching[0]['id']
+    if len(reports) != len(SUITES):
+        raise AssertionError(f'Expected one PR regression report per suite, found {len(reports)}.')
+    return found
+
+
+def verify_recorded_parts(repo):
+    """Checks that the history records the parts of both matrix jobs as one suite."""
+    content = api(f'repos/{repo}/contents/bench/data.js?ref=hpc-test-results')['content']
+    data = json.loads(base64.b64decode(content).decode().removeprefix('window.BENCHMARK_DATA = ').strip().rstrip(';'))
+    names = sorted(bench['name'] for bench in data['entries']['Parts fixture'][-1]['benches'])
+    if names != SUITES['Parts fixture']:
+        raise AssertionError(f'The recorded suite Parts fixture holds {names}.')
 
 
 def run_title(repo, run_id):
@@ -111,10 +135,10 @@ def command(repo, pr, body):
 
 
 def verify_benchmark_jobs(repo, run_id, sha):
-    """Checks that only the suite with a collected archive started a benchmark job."""
+    """Checks that only the suites with collected archives started benchmark jobs."""
     reports = [j['name'] for j in items(f'repos/{repo}/actions/runs/{run_id}/jobs', 'jobs') if j['name'].endswith('/ report')]
-    if len(reports) != 1 or 'Regression fixture' not in reports[0]:
-        raise AssertionError(f'Expected one benchmark job for the collected suite: {reports}')
+    if len(reports) != len(SUITES) or any(sum(suite in name for name in reports) != 1 for suite in SUITES):
+        raise AssertionError(f'Expected one benchmark job per collected suite: {reports}')
     checks = api(f'repos/{repo}/commits/{sha}/check-runs?per_page=100')['check_runs']
     if any(c['name'] == 'HPC benchmark / Left out' for c in checks):
         raise AssertionError('A suite without a collected archive reported a check.')
@@ -156,6 +180,7 @@ def run(state_path):
     response = api(f'repos/{repo}/actions/workflows/hpc-pr.yml/dispatches',
                    dict(ref=default, return_run_details=True))
     wait_run(repo, response['workflow_run_id'], 'success')
+    verify_recorded_parts(repo)
     baseline = api(f'repos/{repo}/git/ref/heads/hpc-test-results')['object']['sha']
     state = []
     state_path.write_text(json.dumps(state))

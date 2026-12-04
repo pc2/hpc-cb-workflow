@@ -49,7 +49,8 @@ jobs:
           {"name":"Regression fixture","archive":"regression.zip",
            "file":"results/benchmark-action.json","directory":"bench"},
           {"name":"Left out","archive":"left-out.zip",
-           "file":"results/benchmark-action.json","directory":"bench"}]}
+           "file":"results/benchmark-action.json","directory":"bench"},
+          {"match":"Parts *","directory":"bench"}]}
     secrets:
       GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
       GITLAB_TRIGGER_TOKEN: ${{ secrets.GITLAB_TRIGGER_TOKEN }}

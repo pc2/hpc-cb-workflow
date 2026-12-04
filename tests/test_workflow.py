@@ -48,6 +48,7 @@ assert 'statuses' not in caller['permissions']
 assert 'pipeline_variables' not in caller['jobs']['hpc']['with']
 assert set(caller['on']['workflow_dispatch']['inputs']) == {'context_run_id', 'pull_request', 'source_sha', 'command_comment'}
 assert jobs['benchmark']['strategy']['matrix']['suite'] == '${{ fromJSON(needs.collect.outputs.suites) }}'
+assert jobs['benchmark']['name'] == 'benchmark (${{ matrix.suite.name }})'
 assert "needs.collect.outputs.suites != '[]'" in jobs['benchmark']['if']
 assert jobs['collect']['outputs']['suites'] == '${{ steps.suites.outputs.suites }}'
 command = yaml.load((root / '.github/workflows/hpc-command.yml').read_text(), Loader=yaml.BaseLoader)
@@ -135,6 +136,12 @@ def test_integration_suite_covers_all_scenarios_and_verifies_without_write_acces
     assert 'open("hpc-benchmarks/Linear solve.json"' in (root / 'benchmarks/linear_solve.jl').read_text()
     assert configuration['suites'][1]['matrix'] == {'statistic': ['median', 'minimum']}
     assert 'results/' in gitlab_ci['quick']['artifacts']['paths']
+    parts = gitlab_ci['regression-part']
+    assert parts['rules'] == [{'if': '$SCENARIO == "regression"'}]
+    assert parts['parallel']['matrix'] == [{'PART': ['first', 'second']}]
+    assert 'hpc-benchmarks/Parts fixture/$PART.json' in parts['script'][-1]
+    pr_benchmark = yaml.safe_load((root / '.github/workflows/hpc-pr.yml').read_text())['jobs']['hpc']['with']['benchmark']
+    assert {'match': 'Parts *', 'directory': 'bench'} in json.loads(pr_benchmark)['suites']
 assert jobs['wait']['timeout-minutes'] == '345'
 assert jobs['collect']['timeout-minutes'] == '${{ fromJSON(inputs.collect_timeout_minutes) }}'
 assert workflow['on']['workflow_call']['inputs']['collect_timeout_minutes']['default'] == '60'
@@ -717,7 +724,9 @@ suites:
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert json.loads(output.read_text().removeprefix('config=')) == config
         for suite, message in [({'match': 'CPU [ab]'}, 'only wildcard'), ({'match': 7}, 'only wildcard'),
-                               ({'match': '*', 'archive': 'cpu.zip'}, 'must not set')]:
+                               ({'match': '*', 'archive': 'cpu.zip'}, 'must not set'),
+                               ({'match': '*', 'parts': []}, 'must not set parts'),
+                               (explicit | {'parts': []}, 'must not set parts')]:
             result = run(resolve, {'BENCHMARK': json.dumps({'suites': [suite]}), 'BENCHMARK_FILE': ''})
             assert result.returncode != 0 and '::error::' in result.stdout and message in result.stdout, (suite, result.stdout)
 
@@ -729,25 +738,33 @@ suites:
                 for member in members:
                     target.writestr(member, '[]')
         archive('scaling_[1.13].zip', ['hpc-benchmarks/Threads 1.13 PID.json', 'hpc-benchmarks/Threads 1.13 efficiency.json',
-                                       'hpc-benchmarks/nested/ignored.json', 'results/hpc-benchmarks/ignored.json'])
-        archive('failed.zip', ['hpc-benchmarks/Broken PID.json'])
+                                       'hpc-benchmarks/nested/deeper/ignored.json', 'results/hpc-benchmarks/ignored.json'])
+        archive('threads_[8].zip', ['hpc-benchmarks/Threads 1.10 PID/threads=8.json'])
+        archive('threads_[24].zip', ['hpc-benchmarks/Threads 1.10 PID/threads=24.json'])
+        archive('failed.zip', ['hpc-benchmarks/Broken PID.json', 'hpc-benchmarks/Threads 1.10 PID/threads=1.json'])
         archive('gpu.zip', ['benchmark.json'])
         status_file = fixture / 'artifact-status.json'
         status_file.write_text(json.dumps({'scaling_[1.13].zip': 'success', 'failed.zip': 'failed',
+                                           'threads_[8].zip': 'success', 'threads_[24].zip': 'success',
                                            'gpu.zip': 'success', 'absent.zip': 'success'}))
         environment = {'SUITES': json.dumps(config['suites']), 'STATUS_FILE': str(status_file), 'ARTIFACTS': str(archives)}
         result = run(select, environment)
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert json.loads(output.read_text().removeprefix('suites=')) == [
             explicit,
+            {'alert_threshold': '130%', 'name': 'Threads 1.10 PID', 'parts': [
+                {'archive': 'threads_[24].zip', 'file': 'hpc-benchmarks/Threads 1.10 PID/threads=24.json'},
+                {'archive': 'threads_[8].zip', 'file': 'hpc-benchmarks/Threads 1.10 PID/threads=8.json'}]},
             {'alert_threshold': '130%', 'name': 'Threads 1.13 PID', 'archive': 'scaling_[1.13].zip',
              'file': 'hpc-benchmarks/Threads 1.13 PID.json'},
             {'tool': 'customBiggerIsBetter', 'name': 'Threads 1.13 efficiency', 'archive': 'scaling_[1.13].zip',
              'file': 'hpc-benchmarks/Threads 1.13 efficiency.json'}]
         assert summary.read_text() == ('Benchmark suite Threads 1.13 PID found in archive scaling_[1.13].zip, rule * PID.\n'
                                        'Benchmark suite Threads 1.13 efficiency found in archive scaling_[1.13].zip, rule *.\n'
-                                       'Found 2 written benchmark suites in 2 archives of successful jobs.\n')
+                                       'Benchmark suite Threads 1.10 PID found as 2 parts in 2 archives, rule * PID.\n'
+                                       'Found 3 written benchmark suites in 4 archives of successful jobs.\n')
         assert 'Benchmark suite GPU selected, file benchmark.json of archive gpu.zip.' in result.stdout
+        assert 'Benchmark suite Threads 1.10 PID selected, 2 parts.' in result.stdout
         result = run(select, environment | {'SUITES': json.dumps([explicit])})
         assert result.returncode == 0 and json.loads(output.read_text().removeprefix('suites=')) == [explicit]
         archive('second.zip', ['hpc-benchmarks/Other.json'])
