@@ -632,12 +632,16 @@ class BenchmarkTests(unittest.TestCase):
             finally:
                 os.chdir(old)
 
-    def test_recording_resolves_the_default_branch_when_the_event_lacks_it(self):
+    def test_only_the_default_branch_records_and_other_branches_compare(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             old = Path.cwd()
             os.chdir(root)
             try:
+                (root / 'bench').mkdir()
+                history = dict(entries={'CPU': [dict(commit=dict(id='a' * 40), tool='customSmallerIsBetter',
+                                                     benches=[dict(name='solve', unit='seconds', value=1)])]})
+                (root / 'bench/data.js').write_text('window.BENCHMARK_DATA = ' + json.dumps(history))
                 context = dict(sha='b' * 40, pull_request='', project_id=1, pipeline_id=2, ref='trunk')
                 (root / 'context.json').write_text(json.dumps(context))
                 with zipfile.ZipFile(root / 'job.zip', 'w') as archive:
@@ -646,20 +650,18 @@ class BenchmarkTests(unittest.TestCase):
                            CONTEXT=str(root / 'context.json'), ARTIFACTS=str(root), DEFAULT_BRANCH='',
                            RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(root / 'output'),
                            GITHUB_REPOSITORY='pc2/test', GITHUB_RUN_ID='10')
-                for default, allowed in [('main', False), ('trunk', True)]:
+                for default, record in [('main', False), ('trunk', True)]:
+                    responses = {'repos/pc2/test': dict(default_branch=default),
+                                 'repos/pc2/test/actions/runs/10/artifacts?per_page=100': dict(artifacts=[])}
                     with self.subTest(default=default), patch.dict(os.environ, env), \
-                         patch.object(benchmark, 'command', return_value=''), \
-                         patch.object(benchmark, 'api', return_value=dict(default_branch=default)) as api:
-                        if allowed:
-                            benchmark.prepare()
-                            self.assertTrue(json.loads((root / 'benchmark-state.json').read_text())['record'])
-                        else:
-                            with self.assertRaisesRegex(ValueError, 'Only the default branch'):
-                                benchmark.prepare()
-                        api.assert_called_once_with('repos/pc2/test')
+                         patch.object(benchmark, 'command', return_value='exists'), \
+                         patch.object(benchmark, 'api', side_effect=responses.__getitem__):
+                        benchmark.prepare()
+                        state = json.loads((root / 'benchmark-state.json').read_text())
+                        self.assertEqual(state['record'], record)
+                        self.assertEqual(state['baseline'], 'a' * 40)
             finally:
                 os.chdir(old)
-
 
 if __name__ == '__main__':
     unittest.main()

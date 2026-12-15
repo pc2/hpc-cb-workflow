@@ -332,10 +332,10 @@ The comparison appears in the job summary, a `HPC benchmark / <suite>` check and
 | --- | --- |
 | Default branch | Compares and records, with `compare` it only compares. |
 | PR | Compares without recording. |
-| Other branch | Fails unless `mode` is `compare`. |
+| Other branch | Compares without recording. |
 | Retry | Reuses the ledger stored with the history or the thirty day comparison artifact, and appends no measurement. |
 
-A run on the default branch must record the first baseline before PR or `compare` runs can succeed.
+A run on the default branch must record the first baseline before other runs can compare.
 GitHub keeps one pending report per history branch, so avoid callers that record to the same branch at the same time.
 
 ### GitHub Pages

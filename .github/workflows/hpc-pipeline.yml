@@ -452,6 +452,7 @@ jobs:
       pipeline_id: ${{ steps.identity.outputs.pipeline_id }}
       sha: ${{ steps.identity.outputs.sha }}
       ref: ${{ steps.identity.outputs.ref }}
+      default_branch: ${{ steps.origin.outputs.default_branch }}
       pull_request: ${{ steps.identity.outputs.pull_request }}
       finished: ${{ steps.poll.outputs.finished }}
       benchmark: ${{ steps.identity.outputs.benchmark }}
@@ -484,8 +485,8 @@ jobs:
               and (.event == "workflow_dispatch" or .event == "schedule"
                 or (.event == "push" and .head_branch == $default))' <<< "$origin" > /dev/null ||
             fail "Run $CONTEXT_RUN_ID was not started by this workflow in this repository, it cannot be resumed."
-          printf 'workflow_id=%s\nsha=%s\nref=%s\n' "$workflow_id" \
-            "$(jq -r .head_sha <<< "$origin")" "$(jq -r .head_branch <<< "$origin")" >> "$GITHUB_OUTPUT"
+          printf 'workflow_id=%s\nsha=%s\nref=%s\ndefault_branch=%s\n' "$workflow_id" \
+            "$(jq -r .head_sha <<< "$origin")" "$(jq -r .head_branch <<< "$origin")" "$default_branch" >> "$GITHUB_OUTPUT"
       - name: Download pipeline context
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # Use version 8.0.2.
         with:
@@ -890,7 +891,7 @@ jobs:
 
   pages:
     needs: [wait, benchmark]
-    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || needs.benchmark.result == 'failure') && needs.wait.outputs.pull_request == '' && fromJSON(needs.wait.outputs.benchmark).mode == 'pages' }}
+    if: ${{ !cancelled() && (needs.benchmark.result == 'success' || needs.benchmark.result == 'failure') && needs.wait.outputs.pull_request == '' && needs.wait.outputs.ref == needs.wait.outputs.default_branch && fromJSON(needs.wait.outputs.benchmark).mode == 'pages' }}
     uses: ./.github/workflows/benchmark-pages.yml
     with:
       branch: ${{ fromJSON(needs.wait.outputs.benchmark).branch || 'hpc-results' }}
