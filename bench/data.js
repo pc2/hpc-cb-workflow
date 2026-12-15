@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797347984748,
+  "lastUpdate": 1797348001719,
   "repoUrl": "https://github.com/pc2/hpc-cb-workflow",
   "entries": {
     "Regression fixture": [
@@ -843,6 +843,38 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/pc2/hpc-cb-workflow/commit/d6757f1ff2aa14595dd35115fc1de735e6606f83"
         },
         "date": 1797221056817,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "controlled measurement first",
+            "value": 100,
+            "unit": "seconds"
+          },
+          {
+            "name": "controlled measurement second",
+            "value": 100,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Gerrit Pape",
+            "username": "papeg",
+            "email": "gerrit.pape@uni-paderborn.de"
+          },
+          "committer": {
+            "name": "Gerrit Pape",
+            "username": "papeg",
+            "email": "gerrit.pape@uni-paderborn.de"
+          },
+          "id": "79b88d2f7fc37e4ff362a24c2f16e4e86d1c0061",
+          "message": "compare instead of fail on non-default branches",
+          "timestamp": "2026-12-15T15:17:28Z",
+          "url": "https://github.com/pc2/hpc-cb-workflow/commit/79b88d2f7fc37e4ff362a24c2f16e4e86d1c0061"
+        },
+        "date": 1797348001709,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
